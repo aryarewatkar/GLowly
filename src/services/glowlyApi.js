@@ -1,14 +1,15 @@
 import { supabase } from '../lib/supabase';
 
 function formatMoodRow(row) {
-  const dateObj = new Date(`${row.logged_date}T00:00:00`);
+  const dateStr = row.logged_date || new Date(row.created_at || Date.now()).toISOString().slice(0, 10);
+  const dateObj = new Date(`${dateStr}T00:00:00`);
   return {
     id: row.id,
     day: dateObj.toLocaleDateString('en-US', { weekday: 'short' }),
     date: dateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-    loggedDate: row.logged_date,
-    moodKey: row.mood_key,
-    score: row.score,
+    loggedDate: dateStr,
+    moodKey: row.mood_key || row.mood_type || row.mood || 'Calm',
+    score: row.score ?? 4,
     note: row.note || '',
   };
 }
@@ -26,10 +27,10 @@ function formatTaskRow(row) {
 function formatJournalRow(row) {
   return {
     id: row.id,
-    title: row.title,
-    body: row.body,
-    moodTag: row.mood_tag,
-    date: new Date(row.created_at).toLocaleDateString('en-US', {
+    title: row.title || 'Untitled',
+    body: row.body ?? row.content ?? '',
+    moodTag: row.mood_tag || 'Calm',
+    date: new Date(row.created_at || Date.now()).toLocaleDateString('en-US', {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
@@ -101,8 +102,8 @@ export async function updateUserProfile(userId, updates) {
   const { error } = await supabase
     .from('profiles')
     .update({
-      full_name: updates.fullName,
-      bio: updates.bio,
+      full_name: updates.fullName || 'Glowly Friend',
+      bio: updates.bio ?? '',
       updated_at: new Date().toISOString(),
     })
     .eq('id', userId);
@@ -113,7 +114,7 @@ export async function updateUserFocusAreas(userId, focusAreas) {
   const { error } = await supabase
     .from('profiles')
     .update({
-      focus_areas: focusAreas,
+      focus_areas: Array.isArray(focusAreas) ? focusAreas : [],
       updated_at: new Date().toISOString(),
     })
     .eq('id', userId);
@@ -125,10 +126,10 @@ export async function createTaskRecord(userId, { title, category, timeEstimate }
     .from('tasks')
     .insert({
       user_id: userId,
-      title,
-      category,
+      title: (title || '').trim() || 'Self-care task',
+      category: category || 'Mind',
       completed: false,
-      time_estimate: timeEstimate,
+      time_estimate: timeEstimate || '10 min',
     })
     .select()
     .single();
@@ -139,7 +140,7 @@ export async function createTaskRecord(userId, { title, category, timeEstimate }
 export async function updateTaskCompleted(taskId, completed) {
   const { error } = await supabase
     .from('tasks')
-    .update({ completed })
+    .update({ completed: Boolean(completed) })
     .eq('id', taskId);
   if (error) throw error;
 }
@@ -151,14 +152,17 @@ export async function deleteTaskRecord(taskId) {
 
 export async function upsertMoodLog(userId, { moodKey, score, note }) {
   const todayIso = new Date().toISOString().slice(0, 10);
+  const resolvedMood = moodKey || 'Calm';
+  const resolvedScore = Number.isFinite(score) ? score : 4;
   const { data, error } = await supabase
     .from('mood_logs')
     .upsert(
       {
         user_id: userId,
-        mood_key: moodKey,
-        score,
-        note,
+        mood_key: resolvedMood,
+        mood_type: resolvedMood,
+        score: resolvedScore,
+        note: note ?? '',
         logged_date: todayIso,
       },
       { onConflict: 'user_id,logged_date' }
@@ -174,9 +178,9 @@ export async function createJournalRecord(userId, { title, body, moodTag }) {
     .from('journals')
     .insert({
       user_id: userId,
-      title,
-      body,
-      mood_tag: moodTag,
+      title: (title || '').trim() || 'Untitled Entry',
+      body: (body || '').trim(),
+      mood_tag: moodTag || 'Calm',
     })
     .select()
     .single();
@@ -192,7 +196,7 @@ export async function deleteJournalRecord(journalId) {
 export async function updateStudyPlannerItem(itemId, done) {
   const { error } = await supabase
     .from('study_planner_items')
-    .update({ done })
+    .update({ done: Boolean(done) })
     .eq('id', itemId);
   if (error) throw error;
 }
