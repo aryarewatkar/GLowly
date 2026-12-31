@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { FOCUS_AREAS } from '../data/recommendations';
+import InstallPWAButton from '../components/InstallPWAButton';
 
 export default function Profile() {
   const {
@@ -228,6 +229,9 @@ export default function Profile() {
           </button>
         ))}
       </section>
+
+      {/* Install App (PWA) */}
+      <InstallPWAButton variant="button" />
 
       {/* Log Out */}
       <button

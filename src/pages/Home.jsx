@@ -18,6 +18,7 @@ import ProgressRing from '../components/ProgressRing';
 import WellnessAreaChart from '../components/WellnessAreaChart';
 import { WEEKLY_WELLNESS_TREND } from '../data/mockData';
 import { getRecommendationsForFocusAreas } from '../data/recommendations';
+import InstallPWAButton from '../components/InstallPWAButton';
 
 const QUICK_ACTIONS = [
   {
@@ -133,6 +134,9 @@ export default function Home() {
           <Sparkles className="w-6 h-6" />
         </div>
       </motion.section>
+
+      {/* Subtle PWA Install Card (auto-hides if installed/unsupported) */}
+      <InstallPWAButton variant="card" />
 
       {/* Today's Vibe Card */}
       <motion.button
