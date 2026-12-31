@@ -14,52 +14,79 @@ function isStandaloneMode() {
   );
 }
 
+// Capture beforeinstallprompt globally so it is never missed across route changes
+let globalDeferredPrompt = null;
+const promptListeners = new Set();
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    globalDeferredPrompt = e;
+    promptListeners.forEach((cb) => cb(e));
+  });
+
+  window.addEventListener('appinstalled', () => {
+    globalDeferredPrompt = null;
+    promptListeners.forEach((cb) => cb(null));
+  });
+}
+
 export default function InstallPWAButton({ variant = 'button' }) {
-  const [deferredPrompt, setDeferredPrompt] = useState(null);
+  const [deferredPrompt, setDeferredPrompt] = useState(
+    () => globalDeferredPrompt
+  );
   const [isInstalled, setIsInstalled] = useState(isStandaloneMode);
-  const [showIosHint, setShowIosHint] = useState(false);
+  const [showHint, setShowHint] = useState(false);
   const [dismissed, setDismissed] = useState(false);
 
   const isIos = isIosDevice();
 
   useEffect(() => {
-    const handleBeforeInstall = (e) => {
-      e.preventDefault();
-      setDeferredPrompt(e);
+    const syncPrompt = (promptEvent) => {
+      setDeferredPrompt(promptEvent);
     };
+    promptListeners.add(syncPrompt);
 
     const handleAppInstalled = () => {
       setIsInstalled(true);
       setDeferredPrompt(null);
-      setShowIosHint(false);
+      setShowHint(false);
     };
 
-    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    const mq = window.matchMedia('(display-mode: standalone)');
+    const handleDisplayChange = (e) => {
+      if (e.matches) setIsInstalled(true);
+    };
+
     window.addEventListener('appinstalled', handleAppInstalled);
+    mq.addEventListener?.('change', handleDisplayChange);
 
     return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+      promptListeners.delete(syncPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
+      mq.removeEventListener?.('change', handleDisplayChange);
     };
   }, []);
 
   if (isInstalled || dismissed) return null;
-  if (!deferredPrompt && !isIos) return null;
+
+  // On Home card variant, show when browser prompt is ready or on iOS
+  if (variant === 'card' && !deferredPrompt && !isIos) return null;
 
   const handleInstallClick = async () => {
-    if (deferredPrompt) {
-      deferredPrompt.prompt();
-      const { outcome } = await deferredPrompt.userChoice;
+    const promptToUse = deferredPrompt || globalDeferredPrompt;
+    if (promptToUse) {
+      promptToUse.prompt();
+      const { outcome } = await promptToUse.userChoice;
       if (outcome === 'accepted') {
         setIsInstalled(true);
       }
+      globalDeferredPrompt = null;
       setDeferredPrompt(null);
       return;
     }
 
-    if (isIos) {
-      setShowIosHint((prev) => !prev);
-    }
+    setShowHint((prev) => !prev);
   };
 
   if (variant === 'card') {
@@ -72,7 +99,7 @@ export default function InstallPWAButton({ variant = 'button' }) {
           <div className="min-w-0">
             <p className="text-sm font-bold text-[#1F1A2E]">Install Glowly</p>
             <p className="text-xs text-[#6E687E] truncate">
-              {showIosHint
+              {showHint
                 ? 'Tap Share → Add to Home Screen'
                 : 'Add to your home screen for quick daily check-ins'}
             </p>
@@ -111,10 +138,20 @@ export default function InstallPWAButton({ variant = 'button' }) {
         <Download className="w-4 h-4" />
         <span>Install Glowly</span>
       </button>
-      {showIosHint && (
+      {showHint && (
         <p className="text-center text-xs font-medium text-[#6E687E]">
-          Tap <span className="font-semibold text-[#7B4CE2]">Share</span> →{' '}
-          <span className="font-semibold text-[#7B4CE2]">Add to Home Screen</span>
+          {isIos ? (
+            <>
+              Tap <span className="font-semibold text-[#7B4CE2]">Share</span> →{' '}
+              <span className="font-semibold text-[#7B4CE2]">Add to Home Screen</span>
+            </>
+          ) : (
+            <>
+              Open your browser menu (<span className="font-semibold text-[#7B4CE2]">⋮</span> or{' '}
+              <span className="font-semibold text-[#7B4CE2]">Share</span>) →{' '}
+              <span className="font-semibold text-[#7B4CE2]">Install Glowly</span>
+            </>
+          )}
         </p>
       )}
     </div>
