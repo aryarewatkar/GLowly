@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Sparkles, Mail, Lock, User, Loader2, CheckCircle2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import InstallPWAButton from '../components/InstallPWAButton';
 
 export default function Auth() {
   const [searchParams] = useSearchParams();
@@ -205,6 +206,10 @@ export default function Auth() {
               </span>
             </button>
           </form>
+
+          <div className="mt-4 pt-3 border-t border-purple-50 flex justify-center">
+            <InstallPWAButton variant="pill" />
+          </div>
         </motion.div>
       </div>
     </div>

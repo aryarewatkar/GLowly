@@ -23,6 +23,7 @@ export default function Profile() {
   const {
     user,
     updateProfile,
+    updateWellnessSettings,
     wellnessScore,
     completedTasksCount,
     logout,
@@ -205,6 +206,59 @@ export default function Profile() {
             {completedTasksCount}
           </p>
           <p className="text-[11px] sm:text-xs font-semibold text-[#6E687E]">Goals Done</p>
+        </div>
+      </section>
+
+      {/* Wellness Preferences (Gender & Hydration Goal) */}
+      <section className="bg-white rounded-3xl border border-purple-100 shadow-xs p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-bold text-[#1F1A2E]">
+            Wellness &amp; Hydration Settings
+          </h2>
+          <span className="text-xs font-bold text-[#7B4CE2]">
+            Goal: {((user.waterGoalMl || 3000) / 1000).toFixed(1)}L / day
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <p className="text-xs font-semibold text-[#6E687E] mb-2">
+              Personalization Profile
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {['Female', 'Male', 'Prefer not to say'].map((opt) => (
+                <button
+                  key={opt}
+                  type="button"
+                  onClick={() => updateWellnessSettings({ gender: opt })}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                    (user.gender || 'Prefer not to say') === opt
+                      ? 'bg-[#7B4CE2] text-white border-[#7B4CE2]'
+                      : 'bg-[#F6F2FF] text-[#6E687E] border-purple-100 hover:border-purple-200'
+                  }`}
+                >
+                  {opt}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <p className="text-xs font-semibold text-[#6E687E] mb-2">
+              Daily Water Target (1.5L – 6.0L)
+            </p>
+            <input
+              type="range"
+              min={1500}
+              max={6000}
+              step={250}
+              value={user.waterGoalMl || 3000}
+              onChange={(e) =>
+                updateWellnessSettings({ waterGoalMl: Number(e.target.value) })
+              }
+              className="w-full accent-[#7B4CE2] cursor-pointer"
+            />
+          </div>
         </div>
       </section>
 

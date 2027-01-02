@@ -12,6 +12,7 @@ import {
   Plus,
   Check,
   Lightbulb,
+  Zap,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import ProgressRing from '../components/ProgressRing';
@@ -19,6 +20,8 @@ import WellnessAreaChart from '../components/WellnessAreaChart';
 import { WEEKLY_WELLNESS_TREND } from '../data/mockData';
 import { getRecommendationsForFocusAreas } from '../data/recommendations';
 import InstallPWAButton from '../components/InstallPWAButton';
+import HydrationCard from '../components/HydrationCard';
+import CycleCareCard from '../components/CycleCareCard';
 
 const QUICK_ACTIONS = [
   {
@@ -190,6 +193,28 @@ export default function Home() {
           ))}
         </div>
       </section>
+
+      {/* Smart Hydration Tracker */}
+      <HydrationCard />
+
+      {/* Conditional Personalization: Cycle Care (Female) vs Focus/Energy Tip */}
+      {user.gender === 'Female' ? (
+        <CycleCareCard />
+      ) : (
+        <section className="bg-white rounded-3xl border border-purple-100 shadow-xs p-5 flex items-center gap-4">
+          <div className="w-11 h-11 rounded-2xl bg-[#EAE0FF] text-[#7B4CE2] flex items-center justify-center shrink-0">
+            <Zap className="w-5 h-5" />
+          </div>
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#7B4CE2]">
+              Focus &amp; Energy Boost
+            </p>
+            <p className="text-sm font-bold text-[#1F1A2E] mt-0.5">
+              Pair 25 minutes of deep focus with a 250ml water sip &amp; posture reset ⚡
+            </p>
+          </div>
+        </section>
+      )}
 
       {/* Your Progress Card */}
       <section className="bg-white rounded-3xl border border-purple-100 shadow-xs p-5 sm:p-6">

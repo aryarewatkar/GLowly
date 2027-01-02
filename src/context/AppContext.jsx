@@ -1,6 +1,15 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   DAILY_QUOTES,
+  DEFAULT_ROUTINE_ITEMS,
   INITIAL_JOURNALS,
   INITIAL_STUDY_PLANNER,
   INITIAL_TASKS,
@@ -11,18 +20,27 @@ import {
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
   createJournalRecord,
+  createRoutineItemRecord,
   createTaskRecord,
+  createWaterLogRecord,
   deleteJournalRecord,
+  deleteRoutineItemRecord,
   deleteTaskRecord,
+  deleteWaterLogRecord,
   fetchUserWorkspace,
+  seedDefaultRoutineRecords,
+  updateRoutineItemRecord,
   updateStudyPlannerItem,
   updateTaskCompleted,
   updateUserFocusAreas,
   updateUserProfile,
+  updateUserWellnessSettings,
+  upsertCycleLogRecord,
   upsertMoodLog,
 } from '../services/glowlyApi';
+import { playAlarmChime } from '../utils/alarmSound';
 
-const STORAGE_KEY = 'glowly_app_state_v1';
+const STORAGE_KEY = 'glowly_app_state_v2';
 
 const AppContext = createContext(null);
 
@@ -56,6 +74,11 @@ export function AppProvider({ children }) {
           avatarUrl: '',
           streakDays: 1,
           focusAreas: [],
+          gender: 'Prefer not to say',
+          waterGoalMl: 3000,
+          wakeTime: '08:00',
+          sleepTime: '22:30',
+          alarmTone: 'lofi_sparkle',
         }
       : (saved?.user ?? { ...MOCK_USER, focusAreas: [] })
   );
@@ -74,16 +97,28 @@ export function AppProvider({ children }) {
   const [studyPlanner, setStudyPlanner] = useState(
     isSupabaseConfigured ? [] : (saved?.studyPlanner ?? INITIAL_STUDY_PLANNER)
   );
+  const [waterLogs, setWaterLogs] = useState(
+    isSupabaseConfigured ? [] : (saved?.waterLogs ?? [{ id: 'w1', amountMl: 500 }, { id: 'w2', amountMl: 500 }])
+  );
+  const [routineItems, setRoutineItems] = useState(
+    isSupabaseConfigured ? [] : (saved?.routineItems ?? DEFAULT_ROUTINE_ITEMS)
+  );
+  const [cycleLog, setCycleLog] = useState(
+    isSupabaseConfigured ? null : (saved?.cycleLog ?? null)
+  );
 
+  const [isMuted, setIsMuted] = useState(false);
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [toast, setToast] = useState(null);
+
+  const lastTriggeredRef = useRef({});
 
   const showToast = useCallback((message) => {
     const id = Date.now();
     setToast({ id, message });
     setTimeout(() => {
       setToast((prev) => (prev && prev.id === id ? null : prev));
-    }, 3200);
+    }, 3400);
   }, []);
 
   const hydrateFromSupabase = useCallback(
@@ -94,6 +129,9 @@ export function AppProvider({ children }) {
         setMoodHistory([]);
         setJournals([]);
         setStudyPlanner([]);
+        setWaterLogs([]);
+        setRoutineItems([]);
+        setCycleLog(null);
         setAuthLoading(false);
         return;
       }
@@ -112,6 +150,11 @@ export function AppProvider({ children }) {
             avatarUrl: '',
             streakDays: 1,
             focusAreas: [],
+            gender: 'Prefer not to say',
+            waterGoalMl: 3000,
+            wakeTime: '08:00',
+            sleepTime: '22:30',
+            alarmTone: 'lofi_sparkle',
           }
         );
         setTasks(workspace?.tasks || []);
@@ -122,6 +165,25 @@ export function AppProvider({ children }) {
         }
         setJournals(workspace?.journals || []);
         setStudyPlanner(workspace?.studyPlanner || []);
+        setWaterLogs(workspace?.waterLogs || []);
+        setCycleLog(workspace?.cycleLog || null);
+
+        if (workspace?.routineItems === null) {
+          setRoutineItems(DEFAULT_ROUTINE_ITEMS);
+        } else if (workspace.routineItems.length === 0) {
+          try {
+            const seeded = await seedDefaultRoutineRecords(
+              authUser.id,
+              DEFAULT_ROUTINE_ITEMS
+            );
+            setRoutineItems(seeded);
+          } catch {
+            setRoutineItems(DEFAULT_ROUTINE_ITEMS);
+          }
+        } else {
+          setRoutineItems(workspace.routineItems);
+        }
+
         setIsAuthenticated(true);
       } catch (err) {
         showToast(err.message || 'Could not load your Glowly workspace.');
@@ -169,12 +231,26 @@ export function AppProvider({ children }) {
           currentMoodKey,
           journals,
           studyPlanner,
+          waterLogs,
+          routineItems,
+          cycleLog,
         })
       );
     } catch {
       // Ignore storage quota errors
     }
-  }, [isAuthenticated, user, tasks, moodHistory, currentMoodKey, journals, studyPlanner]);
+  }, [
+    isAuthenticated,
+    user,
+    tasks,
+    moodHistory,
+    currentMoodKey,
+    journals,
+    studyPlanner,
+    waterLogs,
+    routineItems,
+    cycleLog,
+  ]);
 
   // Derived metrics
   const completedTasksCount = useMemo(
@@ -187,12 +263,91 @@ export function AppProvider({ children }) {
     return Math.round((completedTasksCount / tasks.length) * 100);
   }, [tasks.length, completedTasksCount]);
 
+  const waterConsumedMl = useMemo(
+    () => waterLogs.reduce((sum, l) => sum + (l.amountMl || 0), 0),
+    [waterLogs]
+  );
+
+  const waterGoalMl = user.waterGoalMl || 3000;
+  const waterRemainingMl = Math.max(0, waterGoalMl - waterConsumedMl);
+
   const currentMood = useMemo(
     () => MOOD_OPTIONS.find((m) => m.key === currentMoodKey) || MOOD_OPTIONS[1],
     [currentMoodKey]
   );
 
   const dailyQuote = DAILY_QUOTES[0];
+
+  // Routine & Hydration Alarm Scheduler (checks every 30s while app is open)
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+
+    const checkAlarms = () => {
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      const currentHm = `${hh}:${mm}`;
+      const todayIso = now.toISOString().slice(0, 10);
+
+      routineItems.forEach((item) => {
+        if (!item.alarmEnabled || item.doneDate === todayIso) return;
+
+        let shouldTrigger = item.timeStr === currentHm;
+
+        // Interval-based Water Reminder between wakeTime and sleepTime
+        if (item.intervalHours && mm === '00') {
+          const wakeH = Number((user.wakeTime || '08:00').split(':')[0]);
+          const sleepH = Number((user.sleepTime || '22:00').split(':')[0]);
+          const curH = now.getHours();
+          if (curH >= wakeH && curH <= sleepH && (curH - wakeH) % item.intervalHours === 0) {
+            shouldTrigger = true;
+          }
+        }
+
+        if (!shouldTrigger) return;
+
+        const key = `${item.id}_${todayIso}_${currentHm}`;
+        if (lastTriggeredRef.current[key]) return;
+        lastTriggeredRef.current[key] = true;
+
+        const leftLiters = (waterRemainingMl / 1000).toFixed(1);
+        const body =
+          item.category === 'Hydration'
+            ? `Bestie, time for water! ${leftLiters}L left 💧`
+            : `${item.title} time! Fuel up ✨`;
+
+        playAlarmChime(user.alarmTone || 'lofi_sparkle', isMuted);
+        showToast(body);
+
+        if (
+          typeof window !== 'undefined' &&
+          'Notification' in window &&
+          Notification.permission === 'granted'
+        ) {
+          try {
+            new Notification('Glowly Reminder ✨', {
+              body,
+              icon: '/pwa-192x192.png',
+            });
+          } catch {
+            // Ignore notification errors in unsupported contexts
+          }
+        }
+      });
+    };
+
+    const timer = setInterval(checkAlarms, 30000);
+    return () => clearInterval(timer);
+  }, [
+    isAuthenticated,
+    routineItems,
+    user.wakeTime,
+    user.sleepTime,
+    user.alarmTone,
+    isMuted,
+    waterRemainingMl,
+    showToast,
+  ]);
 
   // Auth actions
   const login = async ({ email, password, fullName }) => {
@@ -244,6 +399,11 @@ export function AppProvider({ children }) {
       avatarUrl: '',
       streakDays: 1,
       focusAreas: [],
+      gender: 'Prefer not to say',
+      waterGoalMl: 3000,
+      wakeTime: '08:00',
+      sleepTime: '22:30',
+      alarmTone: 'lofi_sparkle',
     });
     setIsAuthenticated(true);
     showToast('Account created! Let’s glow today ✨');
@@ -276,13 +436,16 @@ export function AppProvider({ children }) {
     showToast('Profile updated!');
   };
 
-  const saveFocusAreas = async (focusAreas) => {
+  const saveFocusAreas = async (focusAreas, extraSettings = {}) => {
     const prevUser = user;
-    setUser((prev) => ({ ...prev, focusAreas }));
+    setUser((prev) => ({ ...prev, focusAreas, ...extraSettings }));
 
     if (isSupabaseConfigured && user.id) {
       try {
         await updateUserFocusAreas(user.id, focusAreas);
+        if (Object.keys(extraSettings).length > 0) {
+          await updateUserWellnessSettings(user.id, extraSettings);
+        }
       } catch (err) {
         setUser(prevUser);
         showToast(err.message || 'Failed to save your goals');
@@ -290,6 +453,22 @@ export function AppProvider({ children }) {
       }
     }
     showToast('Your personalized plan is ready! ✨');
+  };
+
+  const updateWellnessSettings = async (settings) => {
+    const prevUser = user;
+    setUser((prev) => ({ ...prev, ...settings }));
+
+    if (isSupabaseConfigured && user.id) {
+      try {
+        await updateUserWellnessSettings(user.id, settings);
+      } catch (err) {
+        setUser(prevUser);
+        showToast(err.message || 'Could not save wellness settings');
+        return;
+      }
+    }
+    showToast('Settings saved ✨');
   };
 
   // Task actions
@@ -355,6 +534,201 @@ export function AppProvider({ children }) {
       }
     }
     showToast('Task removed');
+  };
+
+  // Water actions (Optimistic UI)
+  const addWater = async (amountMl) => {
+    const tempId = `w_temp_${Date.now()}`;
+    const optimisticEntry = { id: tempId, amountMl };
+    setWaterLogs((prev) => [...prev, optimisticEntry]);
+    showToast(`+${amountMl}ml logged! Keep glowing 💧`);
+
+    if (isSupabaseConfigured && user.id) {
+      try {
+        const created = await createWaterLogRecord(user.id, amountMl);
+        setWaterLogs((prev) =>
+          prev.map((item) => (item.id === tempId ? created : item))
+        );
+      } catch (err) {
+        setWaterLogs((prev) => prev.filter((item) => item.id !== tempId));
+        showToast(err.message || 'Could not save water log');
+      }
+    }
+  };
+
+  const undoWater = async () => {
+    if (waterLogs.length === 0) return;
+    const last = waterLogs[waterLogs.length - 1];
+    setWaterLogs((prev) => prev.slice(0, -1));
+
+    if (isSupabaseConfigured && user.id && !String(last.id).startsWith('w_temp_')) {
+      try {
+        await deleteWaterLogRecord(last.id);
+      } catch (err) {
+        setWaterLogs((prev) => [...prev, last]);
+        showToast(err.message || 'Could not undo water log');
+        return;
+      }
+    }
+    showToast(`Undid ${last.amountMl}ml`);
+  };
+
+  // Routine actions
+  const addRoutineItem = async ({ title, timeStr, category = 'Routine', intervalHours = null }) => {
+    if (!title.trim()) return;
+    if (isSupabaseConfigured && user.id) {
+      try {
+        const created = await createRoutineItemRecord(user.id, {
+          title,
+          timeStr,
+          category,
+          intervalHours,
+        });
+        setRoutineItems((prev) =>
+          [...prev, created].sort((a, b) => a.timeStr.localeCompare(b.timeStr))
+        );
+        showToast('Routine added ✨');
+      } catch (err) {
+        showToast(err.message || 'Could not add routine');
+      }
+      return;
+    }
+
+    const newItem = {
+      id: `r_${Date.now()}`,
+      title: title.trim(),
+      timeStr: timeStr || '09:00',
+      alarmEnabled: true,
+      doneDate: null,
+      category,
+      intervalHours,
+    };
+    setRoutineItems((prev) =>
+      [...prev, newItem].sort((a, b) => a.timeStr.localeCompare(b.timeStr))
+    );
+    showToast('Routine added ✨');
+  };
+
+  const toggleRoutineAlarm = async (id) => {
+    const target = routineItems.find((i) => i.id === id);
+    if (!target) return;
+    const next = !target.alarmEnabled;
+
+    setRoutineItems((prev) =>
+      prev.map((i) => (i.id === id ? { ...i, alarmEnabled: next } : i))
+    );
+
+    if (isSupabaseConfigured && user.id && !String(id).startsWith('r')) {
+      try {
+        await updateRoutineItemRecord(id, { alarmEnabled: next });
+      } catch {
+        setRoutineItems((prev) =>
+          prev.map((i) => (i.id === id ? { ...i, alarmEnabled: !next } : i))
+        );
+      }
+    }
+  };
+
+  const toggleRoutineDone = async (id) => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const target = routineItems.find((i) => i.id === id);
+    if (!target) return;
+    const nextDone = target.doneDate === todayIso ? null : todayIso;
+
+    setRoutineItems((prev) =>
+      prev.map((i) => (i.id === id ? { ...i, doneDate: nextDone } : i))
+    );
+
+    if (isSupabaseConfigured && user.id && !String(id).startsWith('r')) {
+      try {
+        await updateRoutineItemRecord(id, { doneDate: nextDone });
+      } catch {
+        setRoutineItems((prev) =>
+          prev.map((i) => (i.id === id ? { ...i, doneDate: target.doneDate } : i))
+        );
+      }
+    }
+  };
+
+  const updateRoutineTime = async (id, timeStr) => {
+    setRoutineItems((prev) =>
+      prev
+        .map((i) => (i.id === id ? { ...i, timeStr } : i))
+        .sort((a, b) => a.timeStr.localeCompare(b.timeStr))
+    );
+
+    if (isSupabaseConfigured && user.id && !String(id).startsWith('r')) {
+      try {
+        await updateRoutineItemRecord(id, { timeStr });
+      } catch {
+        // Ignore silent sync error
+      }
+    }
+  };
+
+  const updateRoutineInterval = async (id, intervalHours) => {
+    setRoutineItems((prev) =>
+      prev.map((i) => (i.id === id ? { ...i, intervalHours } : i))
+    );
+
+    if (isSupabaseConfigured && user.id && !String(id).startsWith('r')) {
+      try {
+        await updateRoutineItemRecord(id, { intervalHours });
+      } catch {
+        // Ignore silent sync error
+      }
+    }
+  };
+
+  const deleteRoutineItem = async (id) => {
+    const snapshot = routineItems;
+    setRoutineItems((prev) => prev.filter((i) => i.id !== id));
+
+    if (isSupabaseConfigured && user.id && !String(id).startsWith('r')) {
+      try {
+        await deleteRoutineItemRecord(id);
+      } catch (err) {
+        setRoutineItems(snapshot);
+        showToast(err.message || 'Could not remove routine');
+        return;
+      }
+    }
+    showToast('Routine removed');
+  };
+
+  // Cycle Care actions
+  const saveCycleLog = async ({ lastPeriodStart, cycleLength }) => {
+    const prev = cycleLog;
+    setCycleLog({ lastPeriodStart, cycleLength: Number(cycleLength) || 28 });
+
+    if (isSupabaseConfigured && user.id) {
+      try {
+        const savedCycle = await upsertCycleLogRecord(user.id, {
+          lastPeriodStart,
+          cycleLength: Number(cycleLength) || 28,
+        });
+        setCycleLog(savedCycle);
+      } catch (err) {
+        setCycleLog(prev);
+        showToast(err.message || 'Could not save cycle log');
+        return;
+      }
+    }
+    showToast('Cycle log updated 💜');
+  };
+
+  const requestNotificationPermission = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      showToast('Browser notifications are not supported here.');
+      return 'unsupported';
+    }
+    const result = await Notification.requestPermission();
+    if (result === 'granted') {
+      showToast('Reminders enabled! 🔔');
+    } else {
+      showToast('Notification permission not granted.');
+    }
+    return result;
   };
 
   // Mood actions
@@ -496,6 +870,14 @@ export function AppProvider({ children }) {
     dailyQuote,
     wellnessScore,
     completedTasksCount,
+    waterLogs,
+    waterConsumedMl,
+    waterGoalMl,
+    waterRemainingMl,
+    routineItems,
+    cycleLog,
+    isMuted,
+    setIsMuted,
     isQuickAddOpen,
     setIsQuickAddOpen,
     toast,
@@ -505,9 +887,20 @@ export function AppProvider({ children }) {
     logout,
     updateProfile,
     saveFocusAreas,
+    updateWellnessSettings,
     toggleTask,
     addTask,
     deleteTask,
+    addWater,
+    undoWater,
+    addRoutineItem,
+    toggleRoutineAlarm,
+    toggleRoutineDone,
+    updateRoutineTime,
+    updateRoutineInterval,
+    deleteRoutineItem,
+    saveCycleLog,
+    requestNotificationPermission,
     logMood,
     addJournal,
     deleteJournal,

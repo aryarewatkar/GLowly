@@ -89,6 +89,29 @@ export default function InstallPWAButton({ variant = 'button' }) {
     setShowHint((prev) => !prev);
   };
 
+  // Compact pill variant (for Login page / Sidebar)
+  if (variant === 'pill') {
+    return (
+      <div className="inline-flex flex-col items-center gap-1">
+        <button
+          type="button"
+          onClick={handleInstallClick}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#EAE0FF]/80 hover:bg-[#EAE0FF] text-[#7B4CE2] text-xs font-semibold border border-purple-200/70 transition-colors cursor-pointer"
+        >
+          <Download className="w-3.5 h-3.5" />
+          <span>Install App</span>
+        </button>
+        {showHint && (
+          <p className="text-[11px] text-[#6E687E] text-center">
+            {isIos
+              ? 'Tap Share → Add to Home Screen'
+              : 'Use browser menu (⋮ / Share) → Install'}
+          </p>
+        )}
+      </div>
+    );
+  }
+
   if (variant === 'card') {
     return (
       <div className="bg-white rounded-2xl border border-purple-100 p-4 flex items-center justify-between gap-3 shadow-xs">

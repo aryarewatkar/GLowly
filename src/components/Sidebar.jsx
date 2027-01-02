@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import InstallPWAButton from './InstallPWAButton';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Home', icon: Home },
@@ -84,11 +85,16 @@ export default function Sidebar() {
         ))}
       </nav>
 
+      {/* Compact Install App Pill */}
+      <div className="mt-4 flex justify-center">
+        <InstallPWAButton variant="pill" />
+      </div>
+
       {/* User Profile Preview */}
       <button
         type="button"
         onClick={() => navigate('/profile')}
-        className="mt-6 flex items-center gap-3 p-3 rounded-2xl bg-[#F6F2FF] hover:bg-[#EAE0FF]/70 border border-purple-100 transition-colors text-left cursor-pointer"
+        className="mt-3 flex items-center gap-3 p-3 rounded-2xl bg-[#F6F2FF] hover:bg-[#EAE0FF]/70 border border-purple-100 transition-colors text-left cursor-pointer"
       >
         <div className="w-10 h-10 rounded-full bg-[#7B4CE2] text-white font-bold text-sm flex items-center justify-center shrink-0">
           {user.avatarUrl ? (

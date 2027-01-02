@@ -31,6 +31,8 @@ export default function Onboarding() {
   const [selectedIds, setSelectedIds] = useState(
     Array.isArray(user.focusAreas) ? user.focusAreas : []
   );
+  const [gender, setGender] = useState(user.gender || 'Prefer not to say');
+  const [waterGoalMl, setWaterGoalMl] = useState(user.waterGoalMl || 3000);
   const [saving, setSaving] = useState(false);
 
   const toggleGoal = (id) => {
@@ -43,7 +45,7 @@ export default function Onboarding() {
     if (selectedIds.length === 0 || saving) return;
     setSaving(true);
     try {
-      await saveFocusAreas(selectedIds);
+      await saveFocusAreas(selectedIds, { gender, waterGoalMl });
       navigate('/', { replace: true });
     } catch {
       // Toast already handled in AppContext
@@ -122,6 +124,56 @@ export default function Onboarding() {
               </motion.button>
             );
           })}
+        </div>
+
+        {/* Optional Gender & Hydration Setup */}
+        <div className="rounded-2xl bg-[#F6F2FF]/80 border border-purple-100 p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <p className="text-xs font-bold text-[#1F1A2E] mb-2">
+              Personalize Wellness (Optional)
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {['Female', 'Male', 'Prefer not to say'].map((opt) => (
+                <button
+                  key={opt}
+                  type="button"
+                  onClick={() => setGender(opt)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                    gender === opt
+                      ? 'bg-[#7B4CE2] text-white border-[#7B4CE2]'
+                      : 'bg-white text-[#6E687E] border-purple-100 hover:border-purple-200'
+                  }`}
+                >
+                  {opt}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <p className="text-xs font-bold text-[#1F1A2E]">
+                Daily Water Goal
+              </p>
+              <span className="text-xs font-extrabold text-[#7B4CE2]">
+                {(waterGoalMl / 1000).toFixed(1)}L
+              </span>
+            </div>
+            <input
+              type="range"
+              min={1500}
+              max={6000}
+              step={250}
+              value={waterGoalMl}
+              onChange={(e) => setWaterGoalMl(Number(e.target.value))}
+              className="w-full accent-[#7B4CE2] cursor-pointer"
+            />
+            <div className="flex justify-between text-[10px] font-medium text-[#6E687E]">
+              <span>1.5L</span>
+              <span>3.0L</span>
+              <span>6.0L</span>
+            </div>
+          </div>
         </div>
 
         {/* Action Button */}

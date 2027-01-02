@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, Trash2, Sparkles, Plus, Clock } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import HydrationCard from '../components/HydrationCard';
+import RoutineBuilder from '../components/RoutineBuilder';
 
 const CATEGORIES = ['For You', 'Health', 'Mind', 'Beauty'];
 
@@ -151,6 +153,10 @@ export default function SelfCare() {
           )}
         </AnimatePresence>
       </section>
+
+      {/* Smart Hydration & Custom Daily Routine */}
+      <HydrationCard />
+      <RoutineBuilder />
     </div>
   );
 }
